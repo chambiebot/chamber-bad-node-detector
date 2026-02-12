@@ -1,0 +1,157 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: chamber-bad-node-detector
+  namespace: chamber
+  labels:
+    app: chamber-bad-node-detector
+    app.kubernetes.io/name: chamber-bad-node-detector
+    app.kubernetes.io/part-of: chamber
+spec:
+  selector:
+    matchLabels:
+      app: chamber-bad-node-detector
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: chamber-bad-node-detector
+    spec:
+      hostPID: true
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      serviceAccountName: chamber-bad-node-detector
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/gpu
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: detector
+          image: public.ecr.aws/chamber/bad-node-detector:latest
+          ports:
+            - containerPort: 8000
+              name: http
+              protocol: TCP
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: CHECK_INTERVAL
+              value: "30"
+            - name: REMEDIATION_ENABLED
+              value: "false"
+            - name: DRY_RUN
+              value: "true"
+            - name: HEALTH_SCORE_CORDON_THRESHOLD
+              value: "60"
+            - name: HEALTH_SCORE_DRAIN_THRESHOLD
+              value: "30"
+            - name: CHAMBER_API_URL
+              value: "https://api.usechamber.io"
+            - name: CHAMBER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: chamber-api-key
+                  key: api-key
+                  optional: true
+            - name: ALERT_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: chamber-alert-webhook
+                  key: webhook-url
+                  optional: true
+            - name: LOG_LEVEL
+              value: "INFO"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: dev
+              mountPath: /dev
+              readOnly: true
+            - name: proc-host
+              mountPath: /host/proc
+              readOnly: true
+            - name: var-log
+              mountPath: /var/log
+              readOnly: true
+            - name: run-nvidia
+              mountPath: /run/nvidia
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: dev
+          hostPath:
+            path: /dev
+        - name: proc-host
+          hostPath:
+            path: /proc
+        - name: var-log
+          hostPath:
+            path: /var/log
+        - name: run-nvidia
+          hostPath:
+            path: /run/nvidia
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chamber-bad-node-detector
+  namespace: chamber
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: chamber-bad-node-detector
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/eviction"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: chamber-bad-node-detector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chamber-bad-node-detector
+subjects:
+  - kind: ServiceAccount
+    name: chamber-bad-node-detector
+    namespace: chamber
