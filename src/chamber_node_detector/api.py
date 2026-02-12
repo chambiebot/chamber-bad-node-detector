@@ -1,4 +1,4 @@
-"""FastAPI endpoints for health status, history, and alerts."""
+"""FastAPI endpoints for health status, history, alerts, and Prometheus metrics."""
 
 from __future__ import annotations
 
@@ -6,15 +6,17 @@ import logging
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import PlainTextResponse
 
 from chamber_node_detector.collector import CollectorConfig, HealthCollector
+from chamber_node_detector.metrics import generate_metrics
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Chamber Bad Node Detector",
     description="GPU node health monitoring and automated remediation",
-    version="1.0.0",
+    version="2.0.0",
 )
 
 # Global collector instance — initialized at startup
@@ -125,3 +127,15 @@ async def trigger_check():
         "message": "Health check completed",
         "health_score": score.to_dict(),
     }
+
+
+@app.get("/metrics", response_class=PlainTextResponse)
+async def prometheus_metrics():
+    """Prometheus metrics endpoint for scraping by Chamber monitoring stack."""
+    collector = get_collector()
+    score = collector.latest_score
+    gpus = collector.latest_gpus
+    node_name = ""
+    if collector.latest_node:
+        node_name = collector.latest_node.node_name
+    return generate_metrics(score, gpus, node_name=node_name)

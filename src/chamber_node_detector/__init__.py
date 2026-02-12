@@ -1,3 +1,3 @@
 """Chamber Bad Node Detector — Automated GPU node health monitoring."""
 
-__version__ = "1.0.0"
+__version__ = "2.0.0"

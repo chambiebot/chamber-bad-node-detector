@@ -19,6 +19,10 @@ spec:
     metadata:
       labels:
         app: chamber-bad-node-detector
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
     spec:
       hostPID: true
       hostNetwork: true
@@ -39,6 +43,9 @@ spec:
           ports:
             - containerPort: 8000
               name: http
+              protocol: TCP
+            - containerPort: 8000
+              name: metrics
               protocol: TCP
           env:
             - name: NODE_NAME
@@ -142,6 +149,43 @@ rules:
   - apiGroups: [""]
     resources: ["events"]
     verbs: ["get", "list"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chamber-bad-node-detector
+  namespace: chamber
+  labels:
+    app: chamber-bad-node-detector
+spec:
+  clusterIP: None
+  selector:
+    app: chamber-bad-node-detector
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP
+    - name: metrics
+      port: 8000
+      targetPort: metrics
+      protocol: TCP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: chamber-bad-node-detector
+  namespace: chamber
+  labels:
+    app: chamber-bad-node-detector
+spec:
+  selector:
+    matchLabels:
+      app: chamber-bad-node-detector
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
